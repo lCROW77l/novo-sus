@@ -1,0 +1,2085 @@
+<!doctype html>
+<!--
+  Novo SUS — protótipo do Ideathon FIAP + Start by Alura 2026
+  Guia de atendimento para o PA Vila Virgínia (Ribeirão Preto). Todos os dados são SIMULADOS.
+
+  Arquivo único: HTML + CSS + JavaScript puro, sem dependências nem etapa de build.
+
+  Visões (menu "Demo", canto da tela)
+    app    App do paciente (celular)       split  Paciente + equipe + painel lado a lado
+    staff  Controles da equipe             panel  Painel de chamada da sala de espera
+    print  Senhas e placas imprimíveis
+
+  Modos de execução
+    Local (padrão)   Estado em localStorage; as abas do mesmo navegador sincronizam via evento "storage".
+    Rede             Ativado quando o servidor da demo injeta <meta name="pp-demo-network">.
+                     Estado vem de /demo/events (SSE) e ações da equipe vão por POST /demo/event,
+                     autenticadas pelo cabeçalho X-Demo-Key (valor de #equipe=<chave> na URL).
+
+  Parâmetros de URL
+    ?modo=painel          abre direto o painel de chamada
+    ?modo=equipe#equipe=  abre os controles da equipe (só no modo rede)
+
+  Acessibilidade: alto contraste, texto maior, leitura em voz alta (Web Speech API),
+  estados indicados por texto e forma (não só por cor) e navegação por teclado.
+
+  Nota: o JavaScript usa handlers inline (onclick="go('map')") que chamam funções globais.
+  Por isso os nomes das funções globais não devem ser renomeados sem atualizar os templates.
+-->
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0b5d63" />
+    <meta name="application-name" content="Novo SUS" />
+    <meta
+      name="description"
+      content="Novo SUS, protótipo do Ideathon para acompanhar chamadas e etapas do pronto atendimento no PA Vila Virgínia."
+    />
+    <title>Novo SUS · PA Vila Virgínia</title>
+    <style>
+      /* ── Tokens de cor/tema. --z é o fator de escala de texto (1 = normal, 1.3 = "Texto maior"). ── */
+      :root {
+        --t: #0b5d63;
+        --t2: #073f43;
+        --tl: #e3f0ef;
+        --bg: #f3f7f6;
+        --card: #fff;
+        --ink: #10282b;
+        --mut: #587073;
+        --bd: #d6e2e1;
+        --am: #ffb703;
+        --onam: #2a1d00;
+        --gr: #1a8f5c;
+        --rd: #b3261e;
+        --rdbg: #b3261e;
+        --onrd: #fff;
+        --btn: #0b5d63;
+        --onbtn: #fff;
+        --hi: #fff0b8;
+        --page: #fff;
+        --mapbg: #e9f1f0;
+        --dk: #14292b;
+        --ondk: #fff;
+        --dkb: #14292b;
+        --fc: #0b5d63;
+        --fcs: #fff;
+        --wm: #6c8183;
+        --z: 1;
+      }
+      /* Tema de alto contraste (classe .hc no <html>). Sobrescreve os tokens acima. */
+      html.hc {
+        --t: #ffe14d;
+        --t2: #ffe14d;
+        --tl: #222;
+        --bg: #000;
+        --card: #000;
+        --ink: #fff;
+        --mut: #f0f0f0;
+        --bd: #fff;
+        --am: #ffe14d;
+        --onam: #000;
+        --gr: #7dffb0;
+        --rd: #ff9a9a;
+        --rdbg: #ff9a9a;
+        --onrd: #000;
+        --btn: #ffe14d;
+        --onbtn: #000;
+        --hi: #3a3200;
+        --page: #000;
+        --mapbg: #000;
+        --dk: #000;
+        --dkb: #fff;
+        --fc: #ffe14d;
+        --fcs: #000;
+        --wm: #d0d0d0;
+      }
+      /* "Texto maior" (classe .lt no <html>): aumenta --z. */
+      html.lt {
+        --z: 1.3;
+      }
+      html.lt nav.tb {
+        --z: 1.05;
+      }
+      html.lt .pn {
+        --z: 1;
+      }
+      * {
+        box-sizing: border-box;
+        -webkit-tap-highlight-color: transparent;
+      }
+      body {
+        margin: 0;
+        font:
+          16px/1.4 system-ui,
+          "Segoe UI",
+          Roboto,
+          sans-serif;
+        font-size: calc(16px * var(--z));
+        color: var(--ink);
+        background: var(--page);
+      }
+      button,
+      input {
+        font: inherit;
+      }
+      button {
+        cursor: pointer;
+      }
+      :focus-visible {
+        outline: 3px solid var(--fc);
+        outline-offset: 2px;
+        box-shadow: 0 0 0 6px var(--fcs);
+      }
+      .vh {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        white-space: nowrap;
+      }
+      /* Marca-d'água do evento: só aparece ao lado do celular em telas largas (posicionada por placeWm()). */
+      .wm {
+        position: fixed;
+        top: 0;
+        bottom: 0;
+        left: 0;
+        width: 0;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        padding: 0 16px;
+        text-align: center;
+        pointer-events: none;
+        user-select: none;
+        -webkit-user-select: none;
+        z-index: 0;
+        font:
+          600 16px/1.35 system-ui,
+          "Segoe UI",
+          Roboto,
+          sans-serif;
+        color: var(--wm);
+        letter-spacing: 0.01em;
+      }
+      .wrap {
+        position: relative;
+        z-index: 1;
+        min-height: 100dvh;
+        display: flex;
+        justify-content: center;
+        align-items: flex-start;
+        padding: 24px;
+      }
+      .sp {
+        display: flex;
+        gap: 28px;
+        align-items: flex-start;
+        flex-wrap: wrap;
+        justify-content: center;
+      }
+      .col {
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+        width: 520px;
+        max-width: 100%;
+      }
+      /* ── Moldura do celular e estrutura da tela do app ── */
+      .phone {
+        width: 392px;
+        height: 800px;
+        max-height: calc(100dvh - 48px);
+        background: var(--bg);
+        border: 9px solid var(--dk);
+        border-radius: 38px;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        position: relative;
+        flex: none;
+        box-shadow: 0 0 0 1px var(--dkb);
+      }
+      .scr {
+        flex: 1;
+        overflow-y: auto;
+        position: relative;
+      }
+      .pad {
+        padding: 16px 18px 24px;
+      }
+      h1 {
+        font-size: calc(26px * var(--z));
+        line-height: 1.1;
+        margin: 0 0 4px;
+        letter-spacing: -0.02em;
+      }
+      h2 {
+        font-size: calc(19px * var(--z));
+        margin: 0;
+        letter-spacing: -0.01em;
+      }
+      h1:focus {
+        outline: none;
+      }
+      .mut {
+        color: var(--mut);
+        font-size: calc(14px * var(--z));
+        margin: 0;
+      }
+      /* ── Banner de abertura (identidade SUS) ── */
+      .hero {
+        min-height: 178px;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: center;
+        gap: 8px;
+        padding: 24px clamp(16px, 5vw, 28px);
+        background: #005bab;
+        color: #fff;
+      }
+      .hero-brand {
+        display: block;
+        font-size: clamp(36px, 10vw, 54px);
+        line-height: 0.94;
+        font-weight: 800;
+        letter-spacing: -0.055em;
+      }
+      .hero-name {
+        display: block;
+        margin-top: 8px;
+        font-size: clamp(13px, 3.6vw, 16px);
+        font-weight: 650;
+        line-height: 1.2;
+      }
+      .hero-prototype {
+        display: block;
+        margin-top: 12px;
+        font-size: calc(12px * var(--z));
+        line-height: 1.2;
+      }
+      .hero-cross {
+        --arm: clamp(19px, 6vw, 30px);
+        width: calc(3 * var(--arm));
+        aspect-ratio: 1;
+        display: grid;
+        place-items: center;
+      }
+      .hero-cross::before,
+      .hero-cross::after {
+        content: "";
+        grid-area: 1/1;
+        background: #fff;
+      }
+      .hero-cross::before {
+        width: 100%;
+        height: var(--arm);
+      }
+      .hero-cross::after {
+        width: var(--arm);
+        height: 100%;
+      }
+      .brand-label {
+        display: block;
+        margin-bottom: 4px;
+        color: var(--t2);
+        font-size: calc(13px * var(--z));
+        font-weight: 800;
+      }
+      /* ── Componentes: botões, cards, tags, listas de estatísticas e passos ── */
+      .btn {
+        display: block;
+        width: 100%;
+        border: 2px solid var(--btn);
+        border-radius: 14px;
+        background: var(--btn);
+        color: var(--onbtn);
+        font-weight: 700;
+        font-size: calc(17px * var(--z));
+        padding: 16px;
+        margin: 14px 0 0;
+      }
+      .btn.s {
+        background: var(--card);
+        color: var(--t2);
+        border-color: var(--t);
+      }
+      .btn.r {
+        background: var(--rdbg);
+        color: var(--onrd);
+        border-color: var(--rdbg);
+      }
+      .btn.a {
+        background: var(--am);
+        color: var(--onam);
+        border-color: var(--am);
+      }
+      .btn.sm {
+        padding: 11px;
+        font-size: calc(15px * var(--z));
+      }
+      .card {
+        background: var(--card);
+        border: 1px solid var(--bd);
+        border-radius: 16px;
+        padding: 14px 16px;
+        margin-top: 14px;
+        display: block;
+        width: 100%;
+        text-align: left;
+        color: var(--ink);
+      }
+      .row {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 10px;
+      }
+      .tag {
+        font-style: normal;
+        font-size: calc(11px * var(--z));
+        font-weight: 700;
+        background: var(--hi);
+        color: var(--ink);
+        border: 1px solid var(--bd);
+        border-radius: 6px;
+        padding: 2px 7px;
+      }
+      .stat {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 9px 0;
+        border-top: 1px solid var(--bd);
+        font-size: calc(15px * var(--z));
+      }
+      .stat:first-of-type {
+        border: 0;
+      }
+      .stat b {
+        font-size: calc(16px * var(--z));
+        text-align: right;
+      }
+      .warn {
+        font-size: calc(13px * var(--z));
+        color: var(--mut);
+        margin: 16px 2px 0;
+      }
+      .step {
+        display: flex;
+        gap: 12px;
+        margin-top: 12px;
+        font-size: calc(15px * var(--z));
+      }
+      .step i {
+        flex: none;
+        width: 26px;
+        height: 26px;
+        border-radius: 50%;
+        background: var(--tl);
+        color: var(--t2);
+        font-style: normal;
+        font-weight: 800;
+        display: grid;
+        place-items: center;
+        font-size: calc(13px * var(--z));
+        border: 1px solid var(--bd);
+      }
+      /* ── Barra de navegação inferior do app ── */
+      nav.tb {
+        display: flex;
+        border-top: 1px solid var(--bd);
+        background: var(--card);
+        padding-bottom: 6px;
+      }
+      nav.tb button {
+        flex: 1;
+        border: 0;
+        background: none;
+        padding: 9px 0 5px;
+        color: var(--mut);
+        font-size: calc(12px * var(--z));
+        font-weight: 600;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 2px;
+      }
+      nav.tb button.on {
+        color: var(--t);
+        font-weight: 800;
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+      nav.tb svg {
+        width: 24px;
+        height: 24px;
+        fill: currentColor;
+      }
+      .mp {
+        margin: 0;
+      }
+      .mc {
+        display: block;
+        font-size: calc(12px * var(--z));
+        font-weight: 700;
+        color: var(--mut);
+        margin: 0 0 4px;
+      }
+      /* ── Mapa esquemático (SVG) ── */
+      .map {
+        width: 100%;
+        display: block;
+      }
+      .track {
+        padding-top: 8px;
+      }
+      /* ── Estado de conexão e cartões de ação da aba Atendimento ── */
+      .connection {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        color: var(--mut);
+        font-size: calc(13px * var(--z));
+        margin: 0 0 12px;
+      }
+      .connection::before {
+        content: "";
+        height: 7px;
+        width: 7px;
+        flex: none;
+        border: 1px solid currentColor;
+        border-radius: 50%;
+      }
+      .connection.live::before {
+        background: var(--gr);
+      }
+      .connection.offline {
+        color: var(--rd);
+        font-weight: 700;
+      }
+      .action-card {
+        background: var(--card);
+        border: 1px solid var(--bd);
+        border-radius: 16px;
+        padding: 15px 16px;
+        margin-bottom: 12px;
+      }
+      .action-card p,
+      .call p {
+        margin: 7px 0 0;
+      }
+      .call .big {
+        overflow-wrap: anywhere;
+      }
+      .away-row {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        margin: 14px 0 8px;
+        color: var(--ink);
+        font-size: calc(14px * var(--z));
+        font-weight: 650;
+      }
+      .away-row input {
+        width: 20px;
+        height: 20px;
+        flex: none;
+        accent-color: var(--btn);
+      }
+      .unit-entry {
+        font-weight: 650;
+      }
+      button:disabled {
+        opacity: 0.6;
+        cursor: default;
+      }
+      .lab {
+        font-size: calc(13px * var(--z));
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: var(--mut);
+      }
+      .big {
+        font-size: calc(30px * var(--z));
+        font-weight: 800;
+        line-height: 1.08;
+        letter-spacing: -0.02em;
+        margin: 4px 0;
+      }
+      /* Cartão de chamada (destaque âmbar) e animação de pulso. */
+      .call {
+        background: var(--am);
+        color: var(--onam);
+        border-radius: 18px;
+        padding: 16px;
+        margin: 2px 0 10px;
+      }
+      .call .lab {
+        color: var(--onam);
+      }
+      .call.pu {
+        animation: pu 1s 3;
+      }
+      .call .big {
+        font-size: calc(32px * var(--z));
+      }
+      @keyframes pu {
+        50% {
+          transform: scale(1.025);
+        }
+      }
+      /* Linha do tempo das etapas da visita (vira lista vertical com "Texto maior"). */
+      .steps {
+        display: flex;
+        list-style: none;
+        margin: 16px 0 4px;
+        padding: 0;
+      }
+      .steps li {
+        flex: 1;
+        text-align: center;
+        font-size: calc(11px * var(--z));
+        color: var(--mut);
+        position: relative;
+      }
+      .steps i {
+        display: grid;
+        place-items: center;
+        width: 16px;
+        height: 16px;
+        border-radius: 50%;
+        background: var(--card);
+        border: 2px solid var(--mut);
+        margin: 0 auto 5px;
+        position: relative;
+        z-index: 1;
+        font-style: normal;
+        font-size: calc(10px * var(--z));
+        line-height: 1;
+        color: var(--onbtn);
+      }
+      .steps li:before {
+        content: "";
+        position: absolute;
+        top: 7px;
+        left: -50%;
+        width: 100%;
+        height: 3px;
+        background: var(--bd);
+      }
+      .steps li:first-child:before {
+        display: none;
+      }
+      .steps li.dn i,
+      .steps li.dn:before {
+        background: var(--t);
+        border-color: var(--t);
+      }
+      .steps li.dn i:after {
+        content: "✓";
+      }
+      .steps li.dn:before {
+        background: var(--t);
+      }
+      .steps li.cu:before {
+        background: var(--t);
+      }
+      .steps li.cu i {
+        background: var(--am);
+        border-color: var(--ink);
+        border-radius: 3px;
+        transform: rotate(45deg);
+        width: 17px;
+        height: 17px;
+      }
+      .steps li.cu {
+        color: var(--ink);
+        font-weight: 800;
+      }
+      html.lt .steps {
+        flex-direction: column;
+        gap: 8px;
+      }
+      html.lt .steps li {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        text-align: left;
+      }
+      html.lt .steps i {
+        margin: 0;
+      }
+      html.lt .steps li:before {
+        display: none;
+      }
+      /* ── Folha modal para digitar a senha ── */
+      .shade {
+        position: absolute;
+        inset: 0;
+        background: #0007;
+        display: flex;
+        align-items: flex-end;
+        z-index: 5;
+      }
+      .sb {
+        background: var(--card);
+        color: var(--ink);
+        width: 100%;
+        border-radius: 24px 24px 0 0;
+        padding: 14px 20px 26px;
+        border-top: 2px solid var(--bd);
+      }
+      label.fl {
+        display: block;
+        font-weight: 700;
+        font-size: calc(15px * var(--z));
+        margin-top: 10px;
+      }
+      input.cd {
+        width: 100%;
+        font-size: calc(30px * var(--z));
+        font-weight: 800;
+        letter-spacing: 0.12em;
+        text-align: center;
+        padding: 12px;
+        border: 2px solid var(--t);
+        border-radius: 14px;
+        margin-top: 6px;
+        text-transform: uppercase;
+        background: var(--card);
+        color: var(--ink);
+      }
+      .err {
+        color: var(--rd);
+        font-size: calc(14px * var(--z));
+        font-weight: 700;
+        margin: 8px 0 0;
+      }
+      html:not(.hc) .err {
+        color: #b3261e;
+      }
+      .chs {
+        display: flex;
+        gap: 8px;
+        margin-top: 10px;
+        align-items: center;
+        font-size: calc(13px * var(--z));
+        color: var(--mut);
+        flex-wrap: wrap;
+      }
+      .ch {
+        border: 1px solid var(--mut);
+        background: var(--card);
+        color: var(--ink);
+        border-radius: 10px;
+        padding: 7px 12px;
+        font-weight: 700;
+      }
+      ol.tx {
+        padding-left: 22px;
+        margin: 8px 0 0;
+      }
+      ol.tx li {
+        margin: 8px 0;
+        font-size: calc(16px * var(--z));
+      }
+      /* Elementos do mapa: salas, corredores, rota animada e marcadores. */
+      .room {
+        fill: var(--card);
+        stroke: var(--ink);
+        stroke-width: 2.5;
+      }
+      .room.or {
+        stroke-width: 4;
+        stroke-dasharray: 9 5;
+        fill: var(--tl);
+      }
+      .room.de {
+        stroke-width: 6;
+        fill: var(--hi);
+      }
+      .rl {
+        font-size: calc(13px * var(--z));
+        font-weight: 800;
+        fill: var(--ink);
+        paint-order: stroke;
+        stroke: var(--card);
+        stroke-width: 4px;
+        stroke-linejoin: round;
+      }
+      .rc {
+        font-size: calc(11px * var(--z));
+        font-weight: 700;
+        fill: var(--ink);
+        paint-order: stroke;
+        stroke: var(--card);
+        stroke-width: 3px;
+      }
+      .lk {
+        stroke: var(--mut);
+        stroke-width: 3;
+        stroke-linecap: round;
+      }
+      .mk {
+        stroke: var(--ink);
+        stroke-width: 2;
+      }
+      .mk.s {
+        fill: var(--gr);
+      }
+      .mk.d {
+        fill: var(--rd);
+      }
+      .rt {
+        fill: none;
+        stroke: var(--t);
+        stroke-width: 5;
+        stroke-linecap: round;
+        stroke-dasharray: 2 9;
+        animation: dash 1s linear infinite;
+      }
+      @keyframes dash {
+        to {
+          stroke-dashoffset: -11;
+        }
+      }
+      .topbar {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+        padding: 14px 18px 6px;
+        font-weight: 800;
+        font-size: calc(18px * var(--z));
+      }
+      .topbar h1 {
+        font-size: calc(18px * var(--z));
+        margin: 0;
+        letter-spacing: 0;
+      }
+      /* ── Menu "Demo" (visões, cenários e reinício) ── */
+      .dock {
+        position: fixed;
+        left: 14px;
+        bottom: 14px;
+        z-index: 20;
+      }
+      .dock > button {
+        background: var(--dk);
+        color: var(--ondk);
+        border: 2px solid var(--dkb);
+        border-radius: 999px;
+        padding: 9px 14px;
+        font-size: calc(13px * var(--z));
+        font-weight: 600;
+        opacity: 0.92;
+      }
+      .dm {
+        position: absolute;
+        bottom: 46px;
+        left: 0;
+        background: var(--card);
+        color: var(--ink);
+        border: 1px solid var(--bd);
+        border-radius: 14px;
+        padding: 8px;
+        width: 280px;
+        max-height: calc(100dvh - 80px);
+        overflow: auto;
+        box-shadow: 0 10px 30px #0003;
+      }
+      .dm > button {
+        display: block;
+        width: 100%;
+        text-align: left;
+        border: 0;
+        background: none;
+        color: var(--ink);
+        padding: 10px 12px;
+        border-radius: 8px;
+        font-size: calc(15px * var(--z));
+      }
+      .dm > button:hover,
+      .dm > button.on {
+        background: var(--tl);
+      }
+      .dm > button.on {
+        font-weight: 800;
+      }
+      .dm hr {
+        border: 0;
+        border-top: 1px solid var(--bd);
+        margin: 6px 0;
+      }
+      .dm fieldset {
+        border: 0;
+        margin: 0;
+        padding: 4px 4px 2px;
+      }
+      .dm legend {
+        font-size: calc(12px * var(--z));
+        font-weight: 700;
+        color: var(--mut);
+        padding: 0 8px;
+      }
+      .dm fieldset label {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        padding: 8px;
+        border-radius: 8px;
+        font-size: calc(15px * var(--z));
+      }
+      .dm fieldset input {
+        width: 18px;
+        height: 18px;
+        flex: none;
+      }
+      .full {
+        width: 100%;
+        max-width: 560px;
+      }
+      .back {
+        border: 2px solid var(--dkb);
+        background: var(--dk);
+        color: var(--ondk);
+        border-radius: 999px;
+        padding: 9px 16px;
+        margin-bottom: 14px;
+      }
+      /* ── Painel de chamada da sala de espera ── */
+      .pn {
+        background: #06191b;
+        color: #fff;
+        border-radius: 20px;
+        padding: 28px;
+        text-align: center;
+      }
+      .pn .code {
+        font-size: clamp(70px, 12vw, 150px);
+        font-weight: 900;
+        color: #ffb703;
+        line-height: 1;
+      }
+      .pn .d {
+        font-size: clamp(26px, 4.4vw, 52px);
+        font-weight: 800;
+        margin: 10px 0;
+      }
+      .pn .hs {
+        color: #b9d6d8;
+        font-size: calc(16px * var(--z));
+        display: flex;
+        gap: 16px;
+        justify-content: center;
+        flex-wrap: wrap;
+        margin-top: 14px;
+      }
+      .pn.mini {
+        padding: 18px;
+      }
+      .pn.mini .code {
+        font-size: calc(70px * var(--z));
+      }
+      .pn.mini .d {
+        font-size: calc(26px * var(--z));
+      }
+      .ob {
+        background: var(--card);
+        border: 1px solid var(--bd);
+        border-radius: 16px;
+        padding: 16px;
+      }
+      .log {
+        list-style: none;
+        padding: 0;
+        margin: 8px 0 0;
+        font-size: calc(13px * var(--z));
+        color: var(--mut);
+      }
+      .log li {
+        padding: 4px 0;
+        border-bottom: 1px dashed var(--bd);
+      }
+      /* Selo de estado da senha: texto + símbolo + cor (não depende só de cor). */
+      .bg {
+        display: inline-block;
+        border-radius: 999px;
+        padding: 3px 11px;
+        font-weight: 700;
+        font-size: calc(13px * var(--z));
+        background: var(--tl);
+        color: var(--ink);
+        border: 1px solid var(--bd);
+      }
+      .bg:before {
+        content: "○ ";
+        content: "○ "/"";
+      }
+      .bg.chamado {
+        background: var(--am);
+        color: var(--onam);
+      }
+      .bg.chamado:before {
+        content: "▲ ";
+        content: "▲ "/"";
+      }
+      .bg.atendendo {
+        background: #d5efe2;
+        color: #0e5a38;
+      }
+      html.hc .bg.atendendo {
+        background: #000;
+        color: #7dffb0;
+      }
+      .bg.atendendo:before {
+        content: "◆ ";
+        content: "◆ "/"";
+      }
+      .bg.encerrado:before {
+        content: "✓ ";
+        content: "✓ "/"";
+      }
+      /* ── Impressos: senhas e placas ── */
+      .prt {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+        gap: 14px;
+      }
+      .tk {
+        border: 3px dashed #222;
+        background: #fff;
+        color: #000;
+        text-align: center;
+        padding: 16px;
+        border-radius: 6px;
+      }
+      .tk .c {
+        font-size: calc(70px * var(--z));
+        font-weight: 900;
+      }
+      .sg {
+        background: #073f43;
+        color: #fff;
+        padding: 24px;
+        text-align: center;
+        border-radius: 6px;
+      }
+      .sg b {
+        display: block;
+        font-size: calc(34px * var(--z));
+      }
+      .sg .a {
+        font-size: calc(52px * var(--z));
+      }
+      /* ── Avisos da unidade (obra/manutenção) e bloqueios de rota ── */
+      .nt {
+        border: 2px solid var(--ink);
+        border-left-width: 8px;
+        background: var(--hi);
+        color: var(--ink);
+        border-radius: 10px;
+        padding: 9px 11px;
+        margin: 10px 0 4px;
+        font-size: calc(14px * var(--z));
+        line-height: 1.35;
+      }
+      .nt .nh {
+        display: flex;
+        gap: 7px;
+        align-items: center;
+        font-size: calc(15px * var(--z));
+      }
+      .nt svg {
+        width: 18px;
+        height: 18px;
+        flex: none;
+        fill: currentColor;
+      }
+      .nt small {
+        display: block;
+        margin-top: 4px;
+        color: var(--mut);
+        font-size: calc(12px * var(--z));
+      }
+      .blk {
+        border: 3px solid var(--ink);
+        border-radius: 16px;
+        padding: 14px 16px;
+        background: var(--hi);
+        margin-top: 12px;
+      }
+      .sw {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        padding: 12px 0;
+        border-top: 1px solid var(--bd);
+        font-size: calc(16px * var(--z));
+        font-weight: 600;
+      }
+      .sw:first-of-type {
+        border: 0;
+      }
+      .sw input {
+        width: 24px;
+        height: 24px;
+        flex: none;
+      }
+      fieldset.card {
+        margin-inline: 0;
+      }
+      fieldset.card legend {
+        font-weight: 800;
+        padding: 0 6px;
+      }
+      .au {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      .au .btn {
+        width: auto;
+        flex: 1 1 auto;
+        margin-top: 10px;
+      }
+      /* ── Responsivo, movimento reduzido e impressão ── */
+      @media (max-width: 560px) {
+        .wrap {
+          padding: 0;
+        }
+        .sp {
+          gap: 0;
+        }
+        .phone {
+          width: 100vw;
+          height: 100dvh;
+          max-height: none;
+          border: 0;
+          border-radius: 0;
+          box-shadow: none;
+        }
+        .col {
+          padding: 14px;
+        }
+        .dock {
+          left: auto;
+          right: 10px;
+          bottom: 70px;
+        }
+        .dm {
+          left: auto;
+          right: 0;
+        }
+        .wrap:not(.app):not(.split) {
+          padding: 14px;
+        }
+        .wm {
+          display: none !important;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *:before,
+        *:after {
+          animation: none !important;
+          transition: none !important;
+        }
+      }
+      @media print {
+        .dock,
+        .back,
+        .wm {
+          display: none !important;
+        }
+        body {
+          background: #fff;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wm" id="wm" aria-hidden="true">Ideathon - FIAP + Start by Alura</div>
+    <div id="root"></div>
+    <p id="live-call" class="vh" role="status"></p>
+    <script>
+      // ═══ DADOS DA DEMONSTRAÇÃO ═══
+      // R: setores do pronto atendimento. n = nome, de/a = formas com preposição ("do raio-X", "ao raio-X"),
+      // corridor = placa do corredor usada no mapa, no painel e nas placas físicas.
+      const R = {
+        esp: {
+          n: "Sala de espera",
+          de: "da sala de espera",
+          a: "à sala de espera",
+          corridor: "Entrada",
+        },
+        acol: {
+          n: "Acolhimento",
+          de: "do acolhimento",
+          a: "ao acolhimento",
+          corridor: "Corredor A",
+        },
+        cons: {
+          n: "Consultórios",
+          de: "dos consultórios",
+          a: "aos consultórios",
+          corridor: "Corredor B",
+        },
+        rx: { n: "Raio-X", de: "do raio-X", a: "ao raio-X", corridor: "Corredor B" },
+        rec: { n: "Recepção", de: "da recepção", a: "à recepção", corridor: "Entrada" },
+      };
+      // B: senhas de demonstração. p = percurso (chaves de R), l = rótulos das etapas,
+      // e = faixa de tempo restante estimada (min) em cada etapa. Valores fictícios.
+      const B = {
+        A023: {
+          p: ["acol", "cons", "rx", "cons"],
+          l: ["Acolhimento", "Consulta", "Raio-X", "Retorno"],
+          e: [
+            [60, 100],
+            [45, 75],
+            [30, 55],
+            [15, 30],
+          ],
+        },
+        B014: {
+          p: ["acol", "cons"],
+          l: ["Acolhimento", "Consulta"],
+          e: [
+            [40, 70],
+            [15, 30],
+          ],
+        },
+      };
+      // PH: fases possíveis de uma senha e o texto exibido para cada uma.
+      const PH = {
+        aguardando: "Aguardando chamada",
+        chamado: "Sua senha foi chamada",
+        ausente: "Chamada não atendida",
+        atendendo: "Em atendimento",
+        encerrado: "Atendimento encerrado",
+      };
+      // Nome exibido no app, lido da <meta name="application-name"> (fonte única do nome).
+      const APP_NAME = document.querySelector('meta[name="application-name"]').content;
+      const UNIT = { end: "Rua Franco da Rocha, 1270", func: "24 horas", tel: "" };
+      /* Avisos da unidade: mesmo componente para obra e futuras manutenções (título, setor afetado, mensagem). */
+      // Avisos da unidade. Mesmo componente serve para obra e futuras manutenções.
+      // scenario = cenário que ativa o aviso; sid = setor afetado (chave de R).
+      const NOTICES = [
+        {
+          id: "obra-rx",
+          scenario: "obra",
+          title: "Obra no raio-X",
+          sector: "Raio-X",
+          sid: "rx",
+          msg: "Aguarde a orientação da equipe",
+          detail: "Simulação · inspirada na obra de setembro de 2025",
+        },
+      ];
+      // ═══ ESTADO E PERSISTÊNCIA ═══
+      // Chaves de armazenamento: estado da demo (local), preferências de acessibilidade e sessão do paciente.
+      const K = "novosus_v4",
+        KA = "novosus_a11y",
+        SESSION = "novosus_v4_patient";
+      // NET: modo rede (injetado pelo servidor da demo). TEAM: chave da equipe, vinda de #equipe=<chave>.
+      // VIEW: parâmetro ?modo= da URL.
+      const NET = !!document.querySelector('meta[name="pp-demo-network"]');
+      const TEAM = NET ? new URLSearchParams(location.hash.slice(1)).get("equipe") : "";
+      const VIEW = new URLSearchParams(location.search).get("modo");
+      // Estado inicial da demonstração.
+      // S.T[senha] guarda {i: índice da etapa, ph: fase, ts: horário, last: última chamada}.
+      const fresh = () => ({
+        stale: false,
+        scenario: "normal",
+        seq: 0,
+        last: null,
+        hist: [],
+        log: [],
+        T: {
+          A023: { i: 0, ph: "aguardando", ts: 0, last: null },
+          B014: { i: 0, ph: "aguardando", ts: 0, last: null },
+        },
+      });
+      function ld() {
+        try {
+          return JSON.parse(localStorage.getItem(K));
+        } catch (e) {
+          return null;
+        }
+      }
+      function sv() {
+        try {
+          localStorage.setItem(K, JSON.stringify(S));
+        } catch (e) {}
+      }
+      function ldA() {
+        try {
+          return Object.assign(
+            { hc: false, lt: false },
+            JSON.parse(localStorage.getItem(KA)) || {},
+          );
+        } catch (e) {
+          return { hc: false, lt: false };
+        }
+      }
+      function session() {
+        try {
+          return JSON.parse(sessionStorage.getItem(SESSION)) || {};
+        } catch (e) {
+          return {};
+        }
+      }
+      const saved = session();
+      // Variáveis de estado da interface:
+      //   S estado da demo · AC acessibilidade · me senha do paciente · away "estou fora da unidade"
+      //   tab aba atual · sheet folha modal · mode visão da demo · dm menu Demo aberto · voice voz do painel
+      //   AU estado do áudio · connected/receivedAt/revision/instance controle da conexão (modo rede)
+      let S = (NET ? null : ld()) || fresh(),
+        AC = ldA(),
+        me = Object.hasOwn(B, saved.code) ? saved.code : null,
+        away = !!saved.away;
+      let tab = me ? "track" : "home",
+        sheet = null,
+        err = "",
+        mode = VIEW === "painel" ? "panel" : VIEW === "equipe" && TEAM ? "staff" : "app";
+      let dm = false,
+        voice = false,
+        spoken = S.seq,
+        seen = S.seq,
+        nf = null,
+        lastView = "",
+        AU = { on: false, id: 0, msg: "" };
+      let connected = false,
+        receivedAt = 0,
+        revision = -1,
+        instance = "",
+        sending = false,
+        commandError = "";
+      function saveSession() {
+        try {
+          sessionStorage.setItem(SESSION, JSON.stringify({ code: me, away }));
+        } catch (e) {}
+      }
+      // Aplica as preferências de acessibilidade como classes no <html>.
+      function applyA() {
+        document.documentElement.classList.toggle("hc", !!AC.hc);
+        document.documentElement.classList.toggle("lt", !!AC.lt);
+      }
+      applyA();
+      // Sincroniza abas do mesmo navegador (modo local) e preferências de acessibilidade.
+      addEventListener("storage", (e) => {
+        if (e.key === K && !NET) {
+          S = ld() || fresh();
+          render();
+        } else if (e.key === KA) {
+          AC = ldA();
+          applyA();
+          render();
+        }
+      });
+      // ═══ HELPERS ═══
+      // hm: hh:mm · callTime: hh:mm:ss · ACT: avisos ativos no cenário atual · cur/rm/dst: etapa atual,
+      // setor atual e nome do destino · frm: setor de partida · blocked: aviso que bloqueia a etapa atual.
+      const hm = (t) =>
+        new Date(t).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+      const callTime = (t) =>
+        new Date(t).toLocaleTimeString("pt-BR", {
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+        });
+      const ACT = () => NOTICES.filter((n) => n.scenario === S.scenario);
+      const cur = (c, i = S.T[c].i) => B[c].p[i],
+        rm = (c, i) => R[cur(c, i)],
+        dst = (c, i) => rm(c, i).n;
+      const frm = (c) => (away ? "rec" : S.T[c].i === 0 ? "esp" : B[c].p[S.T[c].i - 1]);
+      const involves = (c, n) => B[c].p.includes(n.sid) && S.T[c].ph !== "encerrado";
+      const blocked = (c) =>
+        S.T[c].ph === "encerrado" ? null : ACT().find((n) => n.sid === cur(c)) || null;
+      // Registra evento no log da equipe (mantém os 8 mais recentes).
+      function ev(c, t, at) {
+        S.log.unshift(`${hm(at)} · ${c} · ${t}`);
+        S.log = S.log.slice(0, 8);
+      }
+      // ═══ MÁQUINA DE ESTADOS ═══
+      // Aplica um evento ({kind, c, at, id}) ao estado S. Fluxo da senha:
+      //   aguardando → chamado → atendendo → (encaminhada → aguardando …) → encerrado
+      //   "miss" leva a "ausente" e "re" rechama. Eventos globais: reset, stale, normal/obra.
+      // Eventos inválidos para a fase atual são ignorados (validação por acts()).
+      function transition({ kind, c, at, id }) {
+        if (kind === "reset") {
+          const seq = S.seq;
+          S = fresh();
+          S.seq = seq;
+          return;
+        }
+        if (kind === "stale") {
+          S.stale = !S.stale;
+          return;
+        }
+        if (kind === "normal" || kind === "obra") {
+          S.scenario = kind;
+          if (kind === "obra" && blocked("A023") && S.T.A023.ph === "chamado") {
+            S.T.A023.ph = "aguardando";
+            S.T.A023.ts = at;
+            if (S.last?.c === "A023") S.last = null;
+            ev("A023", "chamada suspensa · obra no raio-X", at);
+          }
+          return;
+        }
+        if (!Object.hasOwn(B, c) || !acts(c).some(([action]) => action === kind)) return;
+        const t = S.T[c];
+        t.ts = at;
+        if (kind === "call" || kind === "re") {
+          t.ph = "chamado";
+          S.seq = id ?? S.seq + 1;
+          t.last = { c, d: dst(c), corridor: rm(c).corridor, ts: at, seq: S.seq };
+          S.last = t.last;
+          S.hist = [t.last, ...S.hist].slice(0, 4);
+          ev(c, (kind === "re" ? "rechamada → " : "chamada → ") + dst(c), at);
+        } else if (kind === "miss") {
+          t.ph = "ausente";
+          if (S.last?.c === c) S.last = null;
+          ev(c, "chamada não atendida", at);
+        } else if (kind === "start") {
+          t.ph = "atendendo";
+          ev(c, "atendimento iniciado", at);
+        } else if (kind === "next") {
+          t.i++;
+          t.ph = "aguardando";
+          ev(c, "encaminhada → " + dst(c), at);
+        } else if (kind === "end") {
+          t.ph = "encerrado";
+          ev(c, "visita encerrada", at);
+        }
+      }
+      // ═══ SINCRONIZAÇÃO (modo rede) ═══
+      // Reconstrói S reaplicando os eventos do snapshot do servidor. Descarta snapshots de outra
+      // instância (antes do primeiro) ou com revisão antiga.
+      function receive(snapshot, fromStream) {
+        if (!fromStream && instance !== snapshot.instance) return;
+        if (instance === snapshot.instance && snapshot.revision < revision) return;
+        const first = instance !== snapshot.instance;
+        S = fresh();
+        for (const event of snapshot.events) transition(event);
+        revision = snapshot.revision;
+        instance = snapshot.instance;
+        if (first) seen = spoken = S.seq;
+        connected = true;
+        receivedAt = Date.now();
+        render();
+      }
+      // Considera a conexão perdida se não houver mensagem/ping do servidor por mais de 10 s.
+      function checkConnection() {
+        if (connected && Date.now() - receivedAt > 10000) {
+          connected = false;
+          render();
+        }
+      }
+      // Envia uma ação: local (aplica e salva) ou rede (POST /demo/event). Em 409 o servidor devolve
+      // o estado atual e a ação deve ser repetida pela equipe.
+      async function dispatch(kind, c) {
+        if (!NET) {
+          S = ld() || S;
+          transition({ kind, c, at: Date.now() });
+          sv();
+          render();
+          return;
+        }
+        if (!TEAM || !connected || sending) return;
+        sending = true;
+        commandError = "";
+        render();
+        try {
+          const response = await fetch("/demo/event", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-Demo-Key": TEAM },
+            body: JSON.stringify({ kind, c, revision, instance }),
+          });
+          if (response.ok || response.status === 409) receive(await response.json());
+          if (response.status === 409)
+            commandError = "A demonstração mudou em outra tela. Confira a etapa e repita a ação.";
+          else if (!response.ok)
+            commandError = "A ação não foi registrada. Confira o link da equipe e tente novamente.";
+        } catch (e) {
+          commandError = "Não foi possível confirmar a ação. Confira o estado após reconectar.";
+        } finally {
+          sending = false;
+          render();
+        }
+      }
+      function act(c, k) {
+        dispatch(k, c);
+      }
+      function reset() {
+        if (!NET) {
+          me = null;
+          away = false;
+          tab = "home";
+          seen = spoken = S.seq;
+          saveSession();
+        }
+        stopA(1);
+        dispatch("reset");
+      }
+      function setSC(v) {
+        dispatch(v === "obra" ? "obra" : "normal");
+      }
+      function setAway(value) {
+        away = value;
+        saveSession();
+        render();
+      }
+      function setA(k, v) {
+        AC[k] = !!v;
+        try {
+          localStorage.setItem(KA, JSON.stringify(AC));
+        } catch (e) {}
+        applyA();
+        render();
+      }
+      // Ações da equipe permitidas para a senha na fase atual: [tipo, rótulo, estilo].
+      // Durante obra no setor de destino a chamada fica suspensa.
+      function acts(c) {
+        const t = S.T[c],
+          p = B[c].p,
+          o = [];
+        if (blocked(c) && t.ph !== "atendendo") return o;
+        if (t.ph === "aguardando") o.push(["call", "Chamar " + c, ""]);
+        else if (t.ph === "ausente") o.push(["re", "Rechamar " + c, ""]);
+        else if (t.ph === "chamado") {
+          o.push(["start", "Iniciar atendimento", ""]);
+          o.push(["re", "Rechamar (mesma senha)", "s"]);
+          o.push(["miss", "Registrar chamada não atendida", "s"]);
+        } else if (t.ph === "atendendo") {
+          if (t.i < p.length - 1) {
+            const n = R[p[t.i + 1]].n;
+            o.push([
+              "next",
+              n === "Raio-X"
+                ? "Encaminhar ao raio-X"
+                : t.i >= 2
+                  ? "Enviar ao retorno"
+                  : "Enviar à consulta",
+              "",
+            ]);
+          }
+          if (t.i === p.length - 1) o.push(["end", "Encerrar visita", "r"]);
+        }
+        return o;
+      }
+      // Estimativa de tempo restante; "indisponível" sem dado, sem conexão, ausente ou bloqueado.
+      function est(c) {
+        const t = S.T[c];
+        if (S.stale || (NET && !connected) || t.ph === "ausente" || blocked(c))
+          return "Estimativa indisponível";
+        const [a, b] = B[c].e[t.i];
+        return `${a}–${b} min`;
+      }
+      // ═══ MAPA ESQUEMÁTICO ═══
+      // POS: canto superior esquerdo de cada sala no SVG; W/H: tamanho; CORRIDOR_X: eixo do corredor central.
+      const POS = {
+          cons: [212, 16],
+          rx: [212, 93],
+          acol: [16, 93],
+          esp: [16, 180],
+          rec: [212, 180],
+        },
+        W = 132,
+        H = 56,
+        CORRIDOR_X = 180;
+      // Instruções de caminho em texto (mesmo conteúdo do mapa e da leitura em voz alta).
+      function steps(c) {
+        const f = R[frm(c)],
+          d = rm(c);
+        return [
+          away
+            ? "Volte pela entrada principal e passe pela recepção."
+            : `Saia ${f.de} em direção ao corredor central.`,
+          `Siga a placa ${d.corridor}.`,
+          `Apresente a senha ${d.a}.`,
+        ];
+      }
+      // Caminho da rota: sai da sala de partida, segue pelo corredor e entra na sala de destino.
+      function mapPath(a, b) {
+        const [ax, ay] = POS[a],
+          [bx, by] = POS[b],
+          startX = ax < CORRIDOR_X ? ax + W : ax,
+          endX = bx < CORRIDOR_X ? bx + W : bx;
+        return `M${startX} ${ay + H / 2} H${CORRIDOR_X} V${by + H / 2} H${endX}`;
+      }
+      // Gera o SVG do mapa. Partida/destino/obra usam texto e forma, além de cor.
+      function plan(c) {
+        const t = S.T[c],
+          cu = cur(c),
+          fr = frm(c),
+          bl = blocked(c),
+          ob = ACT().map((n) => n.sid),
+          done = t.ph === "encerrado";
+        const hasRoute = !done && !bl && t.ph !== "ausente" && (!NET || connected);
+        const blk = (id) => {
+          const [x, y] = POS[id],
+            cx = x + W / 2,
+            cy = y + 43;
+          let k = "room";
+          if (hasRoute && id === fr) k += " or";
+          if (hasRoute && id === cu) k += " de";
+          let s = `<rect class="${k}" x="${x}" y="${y}" width="${W}" height="${H}" rx="8"/>`;
+          if (ob.includes(id))
+            s += `<rect x="${x + 3}" y="${y + 3}" width="${W - 6}" height="${H - 6}" rx="6" fill="url(#ob)" pointer-events="none"/>`;
+          s += `<text class="rl" x="${cx}" y="${y + 24}" text-anchor="middle">${R[id].n}</text>`;
+          if (hasRoute && id === fr)
+            s += `<circle class="mk s" cx="${cx - 35}" cy="${cy}" r="5"/><text class="rc" x="${cx - 25}" y="${cy + 4}">Partida</text>`;
+          else if (hasRoute && id === cu)
+            s += `<path class="mk d" d="M${cx - 35} ${cy - 6}L${cx - 29} ${cy}L${cx - 35} ${cy + 6}L${cx - 41} ${cy}Z"/><text class="rc" x="${cx - 25}" y="${cy + 4}">Destino</text>`;
+          else if (ob.includes(id))
+            s += `<text class="rc" x="${cx}" y="${cy + 4}" text-anchor="middle">Obra</text>`;
+          return s;
+        };
+        const lab =
+          "Mapa esquemático da demonstração. " +
+          (done
+            ? "Visita encerrada."
+            : bl
+              ? bl.msg + "."
+              : hasRoute
+                ? `Partida: ${R[fr].n}. Destino: ${R[cu].n}. ${R[cu].corridor}.`
+                : "Rota indisponível.");
+        return `<svg class="map" viewBox="0 0 360 266" role="img" aria-label="${lab}"><defs><pattern id="ob" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill="var(--card)"/><line x1="0" y1="0" x2="0" y2="8" stroke="var(--mut)" stroke-width="3" opacity=".6"/></pattern><marker id="ar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="3.4" markerHeight="3.4" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--t)"/></marker></defs>
+ <rect x="7" y="7" width="346" height="236" rx="12" fill="var(--mapbg)" stroke="var(--bd)"/>
+ <path class="lk" fill="none" d="M180 244V44H212 M148 121H212 M148 208H212"/>
+ <text class="rc" x="180" y="79" text-anchor="middle">Corredor B</text><text class="rc" x="180" y="165" text-anchor="middle">Corredor A</text>
+ <text class="rc" x="180" y="261" text-anchor="middle">Entrada principal</text>
+ ${Object.keys(POS).map(blk).join("")}
+ ${hasRoute ? `<path class="rt" d="${mapPath(fr, cu)}" marker-end="url(#ar)"/>` : ""}</svg>`;
+      }
+      // ═══ TELAS (cada função devolve HTML em string) ═══
+      // IC: ícones da barra de navegação.
+      const IC = {
+        home: '<path d="M3 11l9-8 9 8v10h-6v-6H9v6H3z"/>',
+        track: '<path d="M4 6h16v4a2 2 0 000 4v4H4v-4a2 2 0 000-4z"/>',
+        map: '<path d="M9 4l6 2 6-2v14l-6 2-6-2-6 2V6z"/>',
+        a11y: '<path d="M12 2a2 2 0 110 4 2 2 0 010-4zM4 8h16v2h-6v3.5l2 7.5h-2.2L12 15.5 10.2 21H8l2-7.5V10H4z"/>',
+      };
+      // Cartão de aviso da unidade (obra/manutenção).
+      const notice = (n) =>
+        `<section class="nt" aria-label="Aviso da unidade: ${n.title}"><div class="nh"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2L1 21h22zM11 9h2v6h-2zm0 8h2v2h-2z"/></svg><b>Aviso: ${n.title}</b></div><div>Setor afetado: <b>${n.sector}</b></div><div>${n.msg}.</div><small>${n.detail}</small></section>`;
+      function hero() {
+        return `<div class="hero">
+ <div><span class="hero-brand">${APP_NAME}</span><span class="hero-name">Guia do pronto atendimento</span><span class="hero-prototype">Protótipo do Ideathon</span></div>
+ <span class="hero-cross" aria-hidden="true"></span>
+ </div>`;
+      }
+      // ═══ ÁUDIO (leitura em voz alta) ═══
+      // Web Speech API em pt-BR. Todo conteúdo falado também existe em texto na tela.
+      function stopBtn() {
+        return AU.on ? `<button class="btn sm r" onclick="stopA()">Parar</button>` : "";
+      }
+      function abtn(k) {
+        return `<button class="btn sm s" onclick="listen('${k}')">${k === "call" ? "Ouvir chamada" : "Ouvir orientações"}</button>`;
+      }
+      const audioMsg = () =>
+        `<p class="mut" role="status" aria-live="polite" style="margin-top:6px">${AU.on ? "Áudio em reprodução." : AU.msg}</p>`;
+      const missedInstruction =
+        "Ao voltar, informe sua senha na recepção. A equipe vai orientar você.";
+      function connectionStatus() {
+        if (!NET) return `<p class="connection">Demonstração local</p>`;
+        if (connected) return `<p class="connection live">Conectado · atualização automática</p>`;
+        return `<p class="connection offline" role="status">Sem conexão ativa · as informações podem estar desatualizadas</p>`;
+      }
+      function callText() {
+        if (!me) return "Digite sua senha na aba Atendimento para ouvir a chamada.";
+        const t = S.T[me],
+          r = rm(me),
+          bl = blocked(me),
+          s = `Senha ${me.split("").join(" ")}. `;
+        if (NET && !connected)
+          return "Sem conexão ativa. Confira o andamento com a equipe da unidade.";
+        if (bl && t.ph !== "atendendo") return s + bl.msg + ".";
+        if (t.ph === "chamado")
+          return (
+            s +
+            "Sua senha foi chamada. " +
+            (away ? "Volte pela entrada principal e siga " : "Siga ") +
+            r.a +
+            ", " +
+            r.corridor +
+            "."
+          );
+        if (t.ph === "ausente") return s + "Chamada não atendida. " + missedInstruction;
+        if (t.ph === "aguardando") return s + "Aguardando chamada. Próximo destino: " + r.n + ".";
+        if (t.ph === "atendendo")
+          return s + "Em atendimento em " + r.n + ". Aguarde a orientação da equipe.";
+        return s + "Visita encerrada.";
+      }
+      function guideText() {
+        if (!me) return "Digite sua senha na aba Atendimento para ouvir as orientações.";
+        if (NET && !connected)
+          return "Sem conexão ativa. Confira o andamento com a equipe da unidade.";
+        const t = S.T[me],
+          bl = blocked(me);
+        if (t.ph === "encerrado") return "Visita encerrada.";
+        if (bl) return bl.msg + ".";
+        if (t.ph === "ausente") return missedInstruction;
+        return steps(me).join(" ");
+      }
+      function listen(k) {
+        const tx = k === "call" ? callText() : guideText();
+        AU.msg = "";
+        if (!("speechSynthesis" in window) || typeof SpeechSynthesisUtterance === "undefined") {
+          AU.on = false;
+          AU.msg = "Áudio indisponível neste navegador. O conteúdo está em texto na tela.";
+          render();
+          return;
+        }
+        const id = ++AU.id;
+        AU.on = true;
+        try {
+          speechSynthesis.cancel();
+          const u = new SpeechSynthesisUtterance(tx);
+          u.lang = "pt-BR";
+          u.onend = u.onerror = () => {
+            if (AU.id === id) {
+              AU.on = false;
+              render();
+            }
+          };
+          speechSynthesis.speak(u);
+        } catch (e) {
+          AU.on = false;
+          AU.msg = "Não foi possível reproduzir o áudio.";
+        }
+        render();
+      }
+      function stopA(q) {
+        AU.id++;
+        AU.on = false;
+        AU.msg = "";
+        try {
+          speechSynthesis.cancel();
+        } catch (e) {}
+        if (!q) render();
+      }
+      // Aba Início: informações da unidade, estimativas (simuladas) e como chegar.
+      function home() {
+        const w = S.stale || (NET && !connected);
+        return `${hero()}<div class="pad"><h1 id="mh" tabindex="-1">PA Vila Virgínia</h1><p class="mut">Pronto atendimento 24 h · R. Franco da Rocha, 1270</p>
+ ${me ? `<button class="card" onclick="go('track')"><div class="lab">Seu atendimento · ${me}</div><div class="row"><b style="font-size:calc(18px*var(--z))">${NET && !connected ? "Andamento desatualizado" : PH[S.T[me].ph]}</b><span style="color:var(--t);font-weight:700">Abrir ›</span></div></button>` : `<button class="btn" onclick="openSheet()">Acompanhar minha senha</button>`}
+ <p class="mut" style="margin-top:8px">Veja sua chamada, a etapa atual e para onde ir, inclusive fora da unidade.</p>
+ <div class="card"><div class="row"><b>Estimativas de espera</b><i class="tag">simulação</i></div><div style="margin-top:8px">
+ <div class="stat"><span>Até a primeira consulta</span><b>${w ? "Indisponível" : "25–45 min"}</b></div><div class="stat"><span>Da chegada à saída</span><b>${w ? "Indisponível" : "60–100 min"}</b></div></div>
+ <p class="mut" style="margin-top:6px">${w ? "Estimativas indisponíveis no momento." : "Faixas fictícias para a demonstração."}</p></div>
+ <section class="card" aria-labelledby="iu"><h2 id="iu">Informações da unidade</h2>${ACT().map(notice).join("")}
+ <div class="stat"><span>Endereço</span><b>${UNIT.end}</b></div><div class="stat"><span>Funcionamento</span><b>${UNIT.func}</b></div>${UNIT.tel ? `<div class="stat"><span>Telefone</span><b>${UNIT.tel}</b></div>` : ""}</section>
+ <div class="card"><b>Chegando lá</b><div class="step"><i>1</i><span>Retire a senha na entrada.</span></div><div class="step"><i>2</i><span>Aguarde a chamada no painel ou aqui no celular.</span></div><div class="step"><i>3</i><span>Siga o destino indicado. O mapa mostra o caminho.</span></div></div>
+ <p class="warn">Em caso de emergência, não espere pela fila: procure a equipe na entrada ou ligue 192.</p></div>`;
+      }
+      // Cabeçalho padrão das abas internas.
+      function pageHeader(title, detail = "") {
+        return `<div class="topbar"><div><span class="brand-label">${APP_NAME}</span><h1 id="mh" tabindex="-1">${title}</h1></div>${detail}</div>`;
+      }
+      // Aba Atendimento: ação principal conforme a fase da senha, etapas e tempo restante.
+      function track() {
+        const c = me,
+          t = S.T[c],
+          r = rm(c),
+          bl = blocked(c),
+          done = t.ph === "encerrado",
+          offline = NET && !connected;
+        const labels = B[c].l.slice(0, Math.max(2, t.i + 1));
+        if (done) labels.push("Encerramento");
+        const cu = done ? labels.length : t.i,
+          nts = ACT().filter((n) => involves(c, n) && n !== bl);
+        let h = "";
+        if (offline)
+          h = `<div class="action-card"><div class="big">Andamento desatualizado</div><p class="mut">Reconecte para receber as chamadas. Se estiver na unidade, consulte o painel ou a equipe.</p></div>`;
+        else if (bl && t.ph !== "atendendo")
+          h = `<div class="blk" role="status"><div class="big">${bl.msg}</div><p>${bl.title}</p></div>`;
+        else if (t.ph === "chamado") {
+          const freshCall = Date.now() - t.ts < 4000;
+          h = `<div class="call ${freshCall ? "pu" : ""}"><div class="lab">Sua senha foi chamada · ${callTime(t.ts)}</div><div class="big">${r.n}</div><p><b>${r.corridor}</b></p><p>${away ? "Volte pela entrada principal da unidade." : "Dirija-se ao local indicado."}</p></div>
+  <button class="btn sm" style="margin-top:0" onclick="go('map')">Como chegar</button>`;
+        } else if (t.ph === "ausente")
+          h = `<div class="action-card"><div class="big">A chamada não foi atendida</div><p>${missedInstruction}</p></div>`;
+        else if (t.ph === "aguardando")
+          h = `<div class="action-card"><div class="lab">Aguardando chamada</div><div class="big">Próximo: ${r.n}</div><p class="mut">${away ? "Acompanhe sua senha com esta página aberta." : "A chamada aparece aqui e no painel da unidade."}</p></div>`;
+        else if (t.ph === "atendendo")
+          h = `<div class="action-card"><div class="lab">Em atendimento</div><div class="big">${r.n}</div><p class="mut">O próximo destino aparece quando a equipe registrar uma nova etapa.</p></div>`;
+        else
+          h = `<div class="action-card"><div class="big">Visita encerrada</div><p class="mut">Encerramento registrado às ${hm(t.ts)} pela equipe da demonstração.</p></div>`;
+        return `${pageHeader(`Senha ${c}`, '<span class="tag">Simulação</span>')}<div class="pad track">
+  ${connectionStatus()}${h}
+  ${
+    !done
+      ? `<label class="away-row"><input type="checkbox" ${away ? "checked" : ""} onchange="setAway(this.checked)">Estou fora da unidade</label>
+  ${away ? `<p class="mut unit-entry">Entrada principal · ${UNIT.end}</p><p class="warn" style="margin-top:6px">Acompanhe com a página aberta. A equipe orienta o retorno e confirma a ordem do atendimento.</p>` : ""}
+  <div class="au">${abtn("call")}${stopBtn()}</div>`
+      : ""
+  }
+  ${audioMsg()}${nts.map(notice).join("")}
+  ${offline ? "" : `<ol class="steps" aria-label="Etapas da visita">${labels.map((label, i) => `<li class="${i < cu ? "dn" : i === cu ? "cu" : ""}" ${i === cu ? 'aria-current="step"' : ""}><i aria-hidden="true"></i><span class="vh">${i < cu ? "Concluída" : i === cu ? "Atual" : "Próxima"}: </span>${label}</li>`).join("")}</ol>`}
+  ${!done ? `<div class="card"><div class="row"><span class="mut">${t.i === 0 ? "Permanência total estimada" : "Tempo restante estimado"}</span><b>${est(c)}</b></div></div>` : ""}
+  ${t.last ? `<p class="mut" style="margin-top:12px">Última chamada registrada · ${callTime(t.last.ts)} · ${t.last.d}</p>` : ""}
+  <button class="ch" style="margin-top:14px" onclick="openSheet()">Trocar senha</button></div>`;
+      }
+      // Aba Mapa: mapa esquemático, caminho em texto e avisos que afetam o percurso.
+      function mapTab() {
+        const c = me,
+          t = S.T[c],
+          bl = blocked(c),
+          done = t.ph === "encerrado",
+          f = R[frm(c)],
+          d = rm(c),
+          nts = ACT().filter((n) => involves(c, n) && !(bl && n === bl));
+        let b;
+        if (NET && !connected)
+          b = `<p>As orientações podem estar desatualizadas. Consulte a equipe da unidade.</p>`;
+        else if (done) b = `<p>Visita encerrada.</p>`;
+        else if (bl)
+          b = `<div class="blk" role="status"><div class="lab">${d.n}</div><div class="big">${bl.msg}</div></div>${notice(bl)}`;
+        else if (t.ph === "ausente") b = `<p>${missedInstruction}</p>`;
+        else
+          b = `<div class="card" style="margin-top:12px"><div class="lab">Do ponto de partida ao destino</div><b>${f.n} → ${d.n}</b></div><div class="lab" style="margin-top:14px">Caminho em texto</div><ol class="tx">${steps(
+            c,
+          )
+            .map((s) => `<li>${s}</li>`)
+            .join("")}</ol>`;
+        return `${pageHeader("Como chegar", done || bl || t.ph === "ausente" || (NET && !connected) ? "" : `<span class="mut">${d.n}</span>`)}<div class="pad" style="padding-top:4px"><figure class="mp" style="margin:0"><figcaption class="mc">Mapa esquemático da demonstração · sem escala</figcaption>${plan(c)}</figure>
+ ${b}${nts.map(notice).join("")}<div class="au">${abtn("guide")}${stopBtn()}</div>${audioMsg()}<p class="warn">Mapa esquemático da demonstração: sem escala e sem rota real. Em uma unidade real, o trajeto seria validado pela equipe.</p></div>`;
+      }
+      // Aba Acessibilidade: contraste, tamanho do texto e áudio.
+      function a11y() {
+        return `${pageHeader("Acessibilidade")}<div class="pad" style="padding-top:0">
+ <fieldset class="card"><legend>Aparência</legend><label class="sw"><input type="checkbox" ${AC.hc ? "checked" : ""} onchange="setA('hc',this.checked)"><span>Alto contraste</span></label><label class="sw"><input type="checkbox" ${AC.lt ? "checked" : ""} onchange="setA('lt',this.checked)"><span>Texto maior</span></label></fieldset>
+ <div class="card"><b>Áudio em português</b><p class="mut" style="margin-top:4px">Os mesmos conteúdos continuam em texto na tela.</p><div class="au">${abtn("call")}${abtn("guide")}${stopBtn()}</div>${audioMsg()}</div>
+ <p class="warn">Estados da senha e marcadores do mapa usam texto e formas, não apenas cor.</p></div>`;
+      }
+      // Folha modal para informar a senha. Foco preso dentro dela (ver listener de teclado no final).
+      function codeSheet() {
+        return `<div class="shade" onclick="sheet=null;nf=1;render()"><div class="sb" role="dialog" aria-modal="true" aria-labelledby="cdh" onclick="event.stopPropagation()"><h2 id="cdh">Qual é a sua senha?</h2><p class="mut" id="cdd">Digite o código impresso no papel que você recebeu.</p>
+ <label class="fl" for="cd">Código da senha (4 caracteres)</label><input id="cd" class="cd" maxlength="4" placeholder="A023" autocomplete="off" spellcheck="false" autocapitalize="characters" aria-describedby="cdd${err ? " cde" : ""}" ${err ? 'aria-invalid="true"' : ""} onkeydown="if(event.key==='Enter')login(this.value)">${err ? `<p class="err" id="cde" role="alert">${err}</p>` : ""}
+ <button class="btn" onclick="login(document.getElementById('cd').value)">Acompanhar</button><button class="btn s sm" onclick="sheet=null;nf=1;render()">Fechar</button>
+ <div class="chs"><span>Demonstração:</span><button class="ch" onclick="login('A023')">A023</button><button class="ch" onclick="login('B014')">B014</button></div></div></div>`;
+      }
+      function openSheet() {
+        sheet = "code";
+        err = "";
+        nf = "cd";
+        render();
+      }
+      // Valida a senha digitada; só aceita códigos de B (demonstração).
+      function login(v) {
+        v = (v || "").trim().toUpperCase();
+        if (!Object.hasOwn(B, v)) {
+          err = "Senha não encontrada. Confira o código impresso.";
+          nf = "cd";
+          render();
+          return;
+        }
+        if (me !== v) away = false;
+        me = v;
+        seen = S.seq;
+        saveSession();
+        sheet = null;
+        tab = "track";
+        nf = 1;
+        render();
+      }
+      function go(k) {
+        tab = k;
+        nf = 1;
+        render();
+      }
+      function nav(k) {
+        if (!me && (k === "track" || k === "map")) {
+          openSheet();
+          return;
+        }
+        go(k);
+      }
+      // Moldura do celular com a aba atual e a barra de navegação.
+      function phone() {
+        const body =
+          tab === "a11y"
+            ? a11y()
+            : tab === "home" || !me
+              ? home()
+              : tab === "track"
+                ? track()
+                : mapTab();
+        const eff = tab === "a11y" ? "a11y" : !me ? "home" : tab;
+        return `<div class="phone"><div class="scr">${body}${sheet ? codeSheet() : ""}</div><nav class="tb" aria-label="Navegação principal">${[
+          ["home", "Início"],
+          ["track", "Atendimento"],
+          ["map", "Mapa"],
+          ["a11y", "Acessibilidade"],
+        ]
+          .map(
+            (a) =>
+              `<button class="${eff === a[0] ? "on" : ""}" ${eff === a[0] ? 'aria-current="page"' : ""} onclick="nav('${a[0]}')"><svg viewBox="0 0 24 24" aria-hidden="true">${IC[a[0]]}</svg>${a[1]}</button>`,
+          )
+          .join("")}</nav></div>`;
+      }
+      // ═══ VISÕES DA DEMONSTRAÇÃO ═══
+      // Controles da equipe (chamar, rechamar, iniciar, encaminhar, encerrar).
+      function staff() {
+        const nt = ACT(),
+          disabled = NET && (!connected || sending) ? "disabled" : "";
+        return `<div class="full"><span class="brand-label">${APP_NAME}</span><h2 style="margin-bottom:10px">Equipe · simulação</h2>${connectionStatus()}
+ ${commandError ? `<p class="err" role="alert">${commandError}</p>` : ""}
+ ${nt.length ? `<p class="mut" style="margin-bottom:12px"><b>Cenário ativo:</b> ${nt.map((n) => n.title).join(", ")} (simulação)</p>` : ""}
+ ${Object.keys(B)
+   .map((c) => {
+     const t = S.T[c];
+     return `<div class="ob" style="margin-bottom:12px"><div class="row"><b style="font-size:calc(22px*var(--z))">${c}</b><span class="bg ${t.ph}">${PH[t.ph]}</span></div><p class="mut" style="margin:4px 0 0">Etapa: ${dst(c)}</p>
+  ${blocked(c) && t.ph !== "atendendo" ? `<p class="mut">Chamada suspensa enquanto durar o aviso de obra.</p>` : ""}
+  ${acts(c)
+    .map(
+      ([action, label, style]) =>
+        `<button class="btn sm ${style}" ${disabled} onclick="act('${c}','${action}')">${label}</button>`,
+    )
+    .join("")}</div>`;
+   })
+   .join("")}
+ <ul class="log">${S.log.map((l) => `<li>${l}</li>`).join("") || "<li>Nenhum evento ainda.</li>"}</ul></div>`;
+      }
+      // Painel de chamada da sala de espera: última chamada em destaque e as anteriores.
+      function panel(mini) {
+        const l = S.last;
+        return `<div class="pn ${mini ? "mini" : ""}"><div class="row" style="color:#b9d6d8;font-size:calc(14px*var(--z))"><span><strong style="display:block;color:var(--ondk)">${APP_NAME}</strong>Painel de chamada · sala de espera</span><button class="ch" style="background:#ffffff22;color:#fff;border-color:#ffffff88" onclick="voice=!voice;if(voice)speak('Voz ativada');render()">${voice ? "Voz ligada" : "Ativar voz"}</button></div>
+ ${ACT()
+   .map((n) => `<p>${n.title}. ${n.msg}.</p>`)
+   .join("")}
+ ${NET && !connected ? `<div class="d">Painel sem conexão</div>` : l ? `<div class="code">${l.c}</div><div class="d">${l.d}</div><div>${l.corridor} · ${callTime(l.ts)}</div>` : `<div class="d" style="padding:32px 0">Aguardando chamada</div>`}
+ <div class="hs">${S.hist
+   .slice(1, 4)
+   .map((x) => `<span>${x.c} · ${x.d} · ${hm(x.ts)}</span>`)
+   .join("")}</div></div>`;
+      }
+      // Senhas e placas de exemplo para impressão.
+      function printv() {
+        return `<div class="full" style="max-width:900px"><button class="btn sm noprint" style="max-width:240px" onclick="print()">Imprimir</button><h2 style="margin:14px 0 8px">Senhas</h2><div class="prt">
+ ${Object.keys(B)
+   .map(
+     (c) =>
+       `<div class="tk"><small><b>${APP_NAME}</b><br>PA Vila Virgínia · SIMULAÇÃO</small><div class="c">${c}</div><small>Acompanhe o painel da unidade ou consulte esta senha no celular.</small><br><small><b>Primeiro destino: Acolhimento</b></small></div>`,
+   )
+   .join("")}</div>
+ <h2 style="margin:14px 0 8px">Placas de exemplo</h2><div class="prt">${["acol", "cons", "rx"].map((id) => `<div class="sg"><span>${APP_NAME} · ${R[id].corridor}</span><b>${R[id].n}</b></div>`).join("")}</div></div>`;
+      }
+      // Fala do painel (opção "voz") e sinal sonoro/vibração quando a senha do paciente é chamada.
+      function speak(t) {
+        try {
+          const u = new SpeechSynthesisUtterance(t);
+          u.lang = "pt-BR";
+          speechSynthesis.cancel();
+          speechSynthesis.speak(u);
+        } catch (e) {}
+      }
+      function beep() {
+        try {
+          const a = new AudioContext(),
+            o = a.createOscillator(),
+            g = a.createGain();
+          o.connect(g);
+          g.connect(a.destination);
+          o.frequency.value = 880;
+          g.gain.value = 0.15;
+          o.start();
+          o.stop(a.currentTime + 0.3);
+        } catch (e) {}
+        try {
+          navigator.vibrate([200, 100, 200]);
+        } catch (e) {}
+      }
+      function setMode(m) {
+        mode = m;
+        dm = false;
+        nf = 1;
+        render();
+      }
+      // Menu "Demo": troca de visão, cenário (normal/obra), dado indisponível e reinício.
+      function dock() {
+        if (NET && !TEAM) return "";
+        const M = [
+          ["app", "App do paciente"],
+          ["split", "Lado a lado (gravação)"],
+          ["staff", "Equipe"],
+          ["panel", "Painel de chamada"],
+          ["print", "Impressos"],
+        ];
+        const locked = NET && (!connected || sending) ? "disabled" : "";
+        return `<div class="dock"><button id="demo" aria-expanded="${dm}" aria-haspopup="true" onclick="dm=!dm;render()">Demo</button>${
+          dm
+            ? `<div class="dm" role="group" aria-label="Menu Demo">${M.map((m) => `<button class="${mode === m[0] ? "on" : ""}" ${mode === m[0] ? 'aria-current="true"' : ""} onclick="setMode('${m[0]}')">${m[1]}</button>`).join("")}<hr>
+ <fieldset ${locked}><legend>Cenário</legend>${[
+   ["normal", "Funcionamento normal"],
+   ["obra", "Obra no raio-X (simulação)"],
+ ]
+   .map(
+     (o) =>
+       `<label><input type="radio" name="sc" value="${o[0]}" ${S.scenario === o[0] ? "checked" : ""} onchange="setSC('${o[0]}')"><span>${o[1]}</span></label>`,
+   )
+   .join("")}</fieldset><hr>
+ <button ${locked} onclick="dm=false;dispatch('stale')">${S.stale ? "Mostrar espera simulada" : "Simular dado indisponível"}</button><button ${locked} onclick="dm=false;reset()">Reiniciar demonstração</button></div>`
+            : ""
+        }</div>`;
+      }
+      // ═══ RENDERIZAÇÃO ═══
+      // sig: assinatura de um elemento, usada para devolver o foco ao mesmo controle após render().
+      const sig = (e) =>
+        e.id ||
+        e.tagName +
+          "|" +
+          (e.getAttribute("onclick") || "") +
+          "|" +
+          (e.getAttribute("onchange") || "") +
+          "|" +
+          (e.getAttribute("aria-label") || "") +
+          "|" +
+          e.textContent.trim().slice(0, 40);
+      // Posiciona a marca-d'água no espaço livre à direita do celular (esconde se estreito).
+      function placeWm() {
+        const w = document.getElementById("wm");
+        if (!w) return;
+        const el = document.querySelector(".sp") || document.querySelector(".phone");
+        if (!el || !(mode === "app" || mode === "split") || innerWidth <= 560) {
+          w.style.display = "none";
+          return;
+        }
+        const r = el.getBoundingClientRect(),
+          free = innerWidth - r.right;
+        if (free < 150) {
+          w.style.display = "none";
+          return;
+        }
+        w.style.display = "flex";
+        w.style.left = Math.round(r.right) + "px";
+        w.style.width = Math.round(free) + "px";
+      }
+      // Redesenha a interface inteira a partir do estado. Preserva foco, seleção do campo de senha e
+      // rolagem; anuncia chamadas novas (região aria-live + sinal sonoro) e fala no painel se ativado.
+      function render() {
+        const root = document.getElementById("root"),
+          ae = document.activeElement,
+          inR = ae && ae !== document.body && root.contains(ae),
+          as = inR ? sig(ae) : null,
+          cdv = inR && ae.id === "cd" ? [ae.value, ae.selectionStart, ae.selectionEnd] : null;
+        const view = mode + "|" + tab + "|" + (sheet ? 1 : 0) + "|" + (me || ""),
+          sc0 = root.querySelector(".scr"),
+          st = sc0 ? sc0.scrollTop : 0;
+        let v;
+        if (mode === "app") v = phone();
+        else if (mode === "split")
+          v = `<div class="sp">${phone()}<div class="col">${staff()}${panel(1)}</div></div>`;
+        else
+          v = `<div class="full"><button class="back" onclick="setMode('app')">← Voltar ao app</button>${mode === "staff" ? staff() : mode === "panel" ? panel() : printv()}</div>`;
+        root.innerHTML = `<div class="wrap ${mode}">${v}</div>${dock()}`;
+        let t = null;
+        if (nf) {
+          t =
+            typeof nf === "string"
+              ? document.getElementById(nf)
+              : document.getElementById("mh") || document.getElementById("demo");
+          nf = null;
+        } else if (as) {
+          t = [...root.querySelectorAll("button,input,[tabindex]")].find((e) => sig(e) === as);
+        }
+        if (t) {
+          try {
+            t.focus({ preventScroll: true });
+          } catch (e) {}
+          if (cdv && t.id === "cd") {
+            t.value = cdv[0];
+            try {
+              t.setSelectionRange(cdv[1], cdv[2]);
+            } catch (e) {}
+          }
+        }
+        const sc1 = root.querySelector(".scr");
+        if (sc1 && view === lastView) sc1.scrollTop = st;
+        lastView = view;
+        placeWm();
+        const ticket = me && S.T[me],
+          latest = ticket && ticket.last;
+        if (ticket?.ph === "chamado" && latest && latest.seq > seen) {
+          seen = latest.seq;
+          document.getElementById("live-call").textContent = callText();
+          beep();
+          if (tab === "track" && sc1) sc1.scrollTop = 0;
+        }
+        if (S.seq > spoken) {
+          spoken = S.seq;
+          if (voice && S.last)
+            speak(`Senha ${S.last.c.split("").join(" ")}. ${S.last.d}, ${S.last.corridor}.`);
+        }
+      }
+      addEventListener("resize", placeWm);
+      // Teclado: Esc fecha modal/menu; Tab fica preso dentro da folha modal aberta.
+      addEventListener("keydown", (e) => {
+        if (e.key === "Escape") {
+          if (sheet) {
+            sheet = null;
+            nf = 1;
+            render();
+          } else if (dm) {
+            dm = false;
+            nf = "demo";
+            render();
+          }
+        } else if (e.key === "Tab" && sheet) {
+          const f = [...document.querySelectorAll(".sb button,.sb input")];
+          if (!f.length) return;
+          const a = f[0],
+            z = f[f.length - 1];
+          if (e.shiftKey && document.activeElement === a) {
+            e.preventDefault();
+            z.focus();
+          } else if (!e.shiftKey && document.activeElement === z) {
+            e.preventDefault();
+            a.focus();
+          } else if (!document.querySelector(".sb").contains(document.activeElement)) {
+            e.preventDefault();
+            a.focus();
+          }
+        }
+      });
+      render();
+      // ═══ CONEXÃO EM TEMPO REAL (modo rede) ═══
+      // EventSource em /demo/events: evento "state" traz o snapshot, "ping" mantém a conexão viva.
+      if (NET) {
+        let stream;
+        function markDisconnected() {
+          if (connected) {
+            connected = false;
+            render();
+          }
+        }
+        function connect() {
+          if (!navigator.onLine) return;
+          stream?.close();
+          stream = new EventSource("/demo/events");
+          stream.addEventListener("state", (event) => receive(JSON.parse(event.data), true));
+          stream.addEventListener("ping", () => {
+            receivedAt = Date.now();
+            if (!connected) {
+              connected = true;
+              render();
+            }
+          });
+          stream.addEventListener("error", markDisconnected);
+        }
+        addEventListener("offline", () => {
+          stream?.close();
+          stream = null;
+          markDisconnected();
+        });
+        addEventListener("online", connect);
+        connect();
+        setInterval(checkConnection, 1500);
+      }
+    </script>
+  </body>
+</html>
