@@ -174,6 +174,7 @@
       }
       .sp {
         display: flex;
+        max-width: 100%;
         gap: 28px;
         align-items: flex-start;
         flex-wrap: wrap;
@@ -189,6 +190,7 @@
       /* ── Moldura do celular e estrutura da tela do app ── */
       .phone {
         width: 392px;
+        max-width: 100%;
         height: 800px;
         max-height: calc(100dvh - 48px);
         background: var(--bg);
@@ -864,6 +866,14 @@
         color: #ffb703;
         line-height: 1;
       }
+      .pn .call-label {
+        color: #b9d6d8;
+        margin: 16px 0 6px;
+        font-weight: 700;
+      }
+      .pn .code.previous {
+        color: #fff;
+      }
       .pn .d {
         font-size: clamp(26px, 4.4vw, 52px);
         font-weight: 800;
@@ -946,7 +956,7 @@
       /* ── Impressos: senhas e placas ── */
       .prt {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+        grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
         gap: 14px;
       }
       .tk {
@@ -1052,10 +1062,11 @@
           padding: 0;
         }
         .sp {
+          width: 100%;
           gap: 0;
         }
         .phone {
-          width: 100vw;
+          width: 100%;
           height: 100dvh;
           max-height: none;
           border: 0;
@@ -1092,11 +1103,26 @@
       @media print {
         .dock,
         .back,
-        .wm {
+        .wm,
+        .noprint {
           display: none !important;
         }
         body {
           background: #fff;
+          color: #000;
+        }
+        .wrap.print {
+          min-height: 0;
+          padding: 0;
+        }
+        .tk,
+        .sg {
+          break-inside: avoid;
+        }
+        .sg {
+          background: #fff;
+          color: #000;
+          border: 2px solid currentColor;
         }
       }
     </style>
@@ -1848,11 +1874,15 @@
       // Painel de chamada da sala de espera: última chamada em destaque e as anteriores.
       function panel(mini) {
         const l = S.last;
+        const active = l && S.T[l.c].ph === "chamado";
+        const current = l
+          ? `<p class="call-label">${active ? "Chamada atual" : "Última chamada"}</p><div class="code${active ? "" : " previous"}">${l.c}</div><div class="d">${l.d}</div><div>${l.corridor} · ${callTime(l.ts)}</div>`
+          : `<div class="d" style="padding:32px 0">Aguardando chamada</div>`;
         return `<div class="pn ${mini ? "mini" : ""}"><div class="row" style="color:#b9d6d8;font-size:calc(14px*var(--z))"><span><strong style="display:block;color:var(--ondk)">${APP_NAME}</strong>Painel de chamada · sala de espera</span><button class="ch" style="background:#ffffff22;color:#fff;border-color:#ffffff88" onclick="voice=!voice;if(voice)speak('Voz ativada');render()">${voice ? "Voz ligada" : "Ativar voz"}</button></div>
  ${ACT()
    .map((n) => `<p>${n.title}. ${n.msg}.</p>`)
    .join("")}
- ${NET && !connected ? `<div class="d">Painel sem conexão</div>` : l ? `<div class="code">${l.c}</div><div class="d">${l.d}</div><div>${l.corridor} · ${callTime(l.ts)}</div>` : `<div class="d" style="padding:32px 0">Aguardando chamada</div>`}
+ ${NET && !connected ? `<div class="d">Painel sem conexão</div>` : current}
  <div class="hs">${S.hist
    .slice(1, 4)
    .map((x) => `<span>${x.c} · ${x.d} · ${hm(x.ts)}</span>`)
@@ -2004,9 +2034,12 @@
         placeWm();
         const ticket = me && S.T[me],
           latest = ticket && ticket.last;
-        if (ticket?.ph === "chamado" && latest && latest.seq > seen) {
+        const liveCall = document.getElementById("live-call");
+        if (ticket?.ph !== "chamado") {
+          liveCall.textContent = "";
+        } else if (latest && latest.seq > seen) {
           seen = latest.seq;
-          document.getElementById("live-call").textContent = callText();
+          liveCall.textContent = callText();
           beep();
           if (tab === "track" && sc1) sc1.scrollTop = 0;
         }

@@ -26,9 +26,11 @@ Quem chega pela primeira vez a um pronto atendimento precisa acompanhar várias 
 
 O projeto é um **arquivo HTML único**, sem dependências e sem etapa de build.
 
+Abra a [demonstração online](https://lcrow77l.github.io/novo-sus/) para experimentar o protótipo.
+
 ### Modo local (padrão)
 
-1. Baixe `novo-sus-v4.html` (ou `index.html`, se renomeado).
+1. Baixe [`index.html`](index.html).
 2. Abra o arquivo no navegador.
 
 O estado fica no `localStorage`, e abas do mesmo navegador se mantêm sincronizadas.
@@ -51,7 +53,7 @@ Abra o menu **Demo** (canto da tela) e escolha **Lado a lado (gravação)** para
 
 1. No app, toque em **Acompanhar minha senha** e informe `A023` (ou use o atalho de demonstração).
 2. Na equipe, use **Chamar A023**. O celular e o painel mostram a mesma senha, destino e horário.
-3. Use **Iniciar atendimento** e depois **Encaminhar ao raio-X**. Chame novamente: o destino muda nos dois canais.
+3. Use **Iniciar atendimento** e **Enviar à consulta**. Chame `A023` nos consultórios, inicie a consulta e use **Encaminhar ao raio-X**. Chame novamente para mostrar o destino nos dois canais.
 4. Em **Demo › Cenário**, escolha **Obra no raio-X (simulação)**. A chamada para o raio-X é suspensa e o paciente é orientado a aguardar a equipe.
 5. Marque **Estou fora da unidade** para ver a instrução de retorno pela entrada principal.
 6. Em **Demo**, use **Simular dado indisponível** para ver a tela sem estimativas e **Reiniciar demonstração** para recomeçar.
@@ -65,7 +67,7 @@ Percursos disponíveis:
 
 ## Estrutura do código
 
-Tudo está em `novo-sus-v4.html`, organizado em blocos comentados:
+Tudo está em `index.html`, organizado em blocos comentados:
 
 - **CSS:** tokens de tema (`--z` controla o tamanho do texto), alto contraste, componentes, mapa, painel e impressão.
 - **Dados da demonstração:** setores (`R`), senhas e percursos (`B`), fases (`PH`) e avisos (`NOTICES`).
